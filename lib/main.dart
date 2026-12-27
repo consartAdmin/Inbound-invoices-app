@@ -1,12 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'access_gate.dart';
+import 'access_service.dart';
+
 import 'api_service.dart';
-import 'invoices_page.dart';
-import 'login_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await ApiService.instance.load();
+  await AccessService.instance.load();
+  watchAccess();
+  // Confere a chave na Consart sem segurar a abertura.
+  unawaited(AccessService.instance.recheck());
   runApp(const EntradasApp());
 }
 
@@ -17,6 +24,7 @@ class EntradasApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF0E7C66));
     return MaterialApp(
+      navigatorKey: accessNavigator,
       title: 'CONSART Entradas',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -38,9 +46,7 @@ class EntradasApp extends StatelessWidget {
           isDense: true,
         ),
       ),
-      home: ApiService.instance.isLoggedIn
-          ? const InvoicesPage()
-          : const LoginPage(),
+      home: startPage(),
     );
   }
 }
