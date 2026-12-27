@@ -1,13 +1,7 @@
 name: iOS TestFlight
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - 'ios/**'
-      - 'pubspec.*'
-      - '.github/workflows/ios-testflight.yml'
+  # Manual (Actions > Run workflow): private repo, macOS minutes are paid.
   workflow_dispatch:
 
 jobs:
