@@ -1,0 +1,106 @@
+name: iOS Ad Hoc (instalação direta)
+
+# Builds the app signed with an Ad Hoc profile (only the iPhones registered in
+# the Apple Developer account can install it) and publishes a pre-release with
+# the IPA and the manifest.plist needed for an over-the-air install link.
+# Runs only when adhoc/run.txt changes (or by manual dispatch from main).
+on:
+  push:
+    paths:
+      - 'adhoc/run.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      BUNDLE_ID: br.com.consart.entradas
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+      RAW_APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      RAW_CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      TAG: adhoc-${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.5'
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Install Codemagic CLI tools
+        run: pipx install codemagic-cli-tools
+
+      # Same key clean-up as ios-testflight.yml (CRLF, missing BEGIN/END lines).
+      - name: Normalize keys
+        run: |
+          normalize() {
+            clean="$(printf '%s' "$1" | tr -d '\r')"
+            header="$(printf '%s' "$clean" | grep -o -m1 -E -- '-----BEGIN [A-Z ]+-----' || true)"
+            [ -n "$header" ] || header="-----BEGIN $2-----"
+            body="$(printf '%s' "$clean" | sed -E 's/-----(BEGIN|END) [A-Z ]+-----//g' | tr -d ' \n\t')"
+            printf '%s\n' "$header"; printf '%s' "$body" | fold -w 64; printf '\n%s\n' "${header/BEGIN/END}"
+          }
+          {
+            echo "APP_STORE_CONNECT_PRIVATE_KEY<<EOF_KEY"
+            normalize "$RAW_APP_STORE_CONNECT_PRIVATE_KEY" "PRIVATE KEY"
+            echo "EOF_KEY"
+            echo "CERTIFICATE_PRIVATE_KEY<<EOF_KEY"
+            normalize "$RAW_CERTIFICATE_PRIVATE_KEY" "RSA PRIVATE KEY"
+            echo "EOF_KEY"
+          } >> "$GITHUB_ENV"
+
+      # Lists registered devices (name and model only) so the log shows
+      # which iPhones the profile covers.
+      - name: Registered devices
+        run: app-store-connect devices list --platform IOS | grep -E 'Name|Model|Status' || true
+
+      - name: Sign and build IPA (Ad Hoc)
+        run: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_ADHOC --create
+          keychain add-certificates
+          xcode-project use-profiles
+          flutter build ipa --release --build-number=$((1000 + ${{ github.run_number }})) \
+            --export-options-plist="$HOME/export_options.plist"
+
+      - name: Publish install files
+        run: |
+          IPA="$(ls build/ios/ipa/*.ipa | head -1)"
+          cp "$IPA" consart-entradas-adhoc.ipa
+          VERSION="$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]+).*/\1/')"
+          BASE="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          cat > manifest.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>items</key><array><dict>
+            <key>assets</key><array><dict>
+              <key>kind</key><string>software-package</string>
+              <key>url</key><string>$BASE/consart-entradas-adhoc.ipa</string>
+            </dict></array>
+            <key>metadata</key><dict>
+              <key>bundle-identifier</key><string>$BUNDLE_ID</string>
+              <key>bundle-version</key><string>$VERSION</string>
+              <key>kind</key><string>software</string>
+              <key>title</key><string>Notas de Entrada</string>
+            </dict>
+          </dict></array></dict></plist>
+          EOF
+          LINK="itms-services://?action=download-manifest&url=$BASE/manifest.plist"
+          gh release create "$TAG" consart-entradas-adhoc.ipa manifest.plist \
+            --target "${{ github.sha }}" --prerelease --latest=false \
+            --title "Notas de Entrada iOS Ad Hoc $VERSION ($TAG)" \
+            --notes "Instalação direta (Ad Hoc), só nos iPhones registrados. Abra no Safari do iPhone: $LINK"
+          echo "::notice::Link de instalação: $LINK"
+
+      - name: Clean up keychain
+        if: always()
+        run: keychain use-login
