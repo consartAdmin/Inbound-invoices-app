@@ -58,6 +58,17 @@ class ApiService {
     await p.remove(_kUserName);
   }
 
+  /// Endereço do ERP vindo da chave da Consart. Se mudou, sai da sessão.
+  Future<void> setServer(String url) async {
+    final u = normalizeServer(url);
+    if (u.isEmpty) return;
+    final changed = u != serverUrl;
+    serverUrl = u;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kServer, u);
+    if (changed) await logout();
+  }
+
   static String normalizeServer(String url) {
     var u = url.trim();
     if (u.isEmpty) return u;
@@ -78,7 +89,7 @@ class ApiService {
 
   Uri _uri(String path, [Map<String, String>? query]) {
     if (serverUrl.isEmpty) {
-      throw ApiException('Configure o endereço do servidor.');
+      throw ApiException('Configure a chave do aplicativo.');
     }
     return Uri.parse('$serverUrl$path').replace(queryParameters: query);
   }
@@ -106,9 +117,9 @@ class ApiService {
     try {
       return await http.Response.fromStream(await req.send().timeout(timeout));
     } on TimeoutException {
-      throw ApiException('Servidor não respondeu. Verifique a conexão.');
+      throw ApiException('O ERP não respondeu. Verifique a conexão.');
     } catch (_) {
-      throw ApiException('Sem conexão com o servidor ($serverUrl).');
+      throw ApiException('Sem conexão com o ERP. Verifique a internet.');
     }
   }
 

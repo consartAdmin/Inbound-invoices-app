@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'access_gate.dart';
+import 'access_page.dart';
+import 'access_service.dart';
 import 'api_service.dart';
-import 'invoices_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -13,7 +15,6 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final _api = ApiService.instance;
   final _form = GlobalKey<FormState>();
-  late final _server = TextEditingController(text: _api.serverUrl);
   final _login = TextEditingController();
   final _password = TextEditingController();
   bool _loading = false;
@@ -22,7 +23,6 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
-    _server.dispose();
     _login.dispose();
     _password.dispose();
     super.dispose();
@@ -35,10 +35,10 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      await _api.login(_server.text, _login.text, _password.text);
+      await _api.login(_api.serverUrl, _login.text, _password.text);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const InvoicesPage()),
+        MaterialPageRoute(builder: (_) => homeAfterAccess()),
       );
     } catch (e) {
       setState(() => _error = e.toString());
@@ -72,20 +72,12 @@ class _LoginPageState extends State<LoginPage> {
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium),
                     const SizedBox(height: 32),
-                    TextFormField(
-                      controller: _server,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      decoration: const InputDecoration(
-                        labelText: 'Servidor',
-                        hintText: 'https://erp.suaempresa.com.br',
-                        prefixIcon: Icon(Icons.dns_outlined),
-                      ),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Informe o servidor'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
+                    if (AccessService.instance.companyName?.isNotEmpty == true) ...[
+                      Text('Conectado a ${AccessService.instance.companyName}',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall),
+                      const SizedBox(height: 12),
+                    ],
                     TextFormField(
                       controller: _login,
                       autocorrect: false,
@@ -134,6 +126,15 @@ class _LoginPageState extends State<LoginPage> {
                               child:
                                   CircularProgressIndicator(strokeWidth: 2.5))
                           : const Text('Entrar'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: _loading
+                          ? null
+                          : () => Navigator.of(context).push(MaterialPageRoute(
+                              builder: (_) => const AccessPage())),
+                      icon: const Icon(Icons.key_outlined),
+                      label: const Text('Configurar acesso'),
                     ),
                   ],
                 ),
